@@ -1,0 +1,51 @@
+# SR 11-7 style tier classification.
+# Tier drives validation depth, review cadence, and required sign-offs.
+
+tiers:
+  tier_1:
+    label: "Tier 1 - High materiality"
+    description: >
+      Models that directly drive customer-facing credit, pricing, capital,
+      or regulatory reporting decisions. Failure has material financial or
+      reputational impact.
+    review_cadence_months: 6
+    required_signoffs: ["model_owner", "validator", "cro"]
+    validation_depth: "full"
+    challenger_required: true
+    drift_monitoring: "daily"
+
+  tier_2:
+    label: "Tier 2 - Moderate materiality"
+    description: >
+      Internal decisioning models, marketing propensity, collections
+      routing. Impact is real but contained.
+    review_cadence_months: 12
+    required_signoffs: ["model_owner", "validator"]
+    validation_depth: "standard"
+    challenger_required: false
+    drift_monitoring: "weekly"
+
+  tier_3:
+    label: "Tier 3 - Low materiality"
+    description: >
+      Exploratory, research, or advisory-only models. No direct customer
+      impact.
+    review_cadence_months: 24
+    required_signoffs: ["model_owner"]
+    validation_depth: "light"
+    challenger_required: false
+    drift_monitoring: "monthly"
+
+# Simple assessment rubric. Sum of points -> tier.
+assessment_rubric:
+  drives_credit_decision: 3
+  drives_pricing: 3
+  regulatory_capital: 3
+  customer_facing: 2
+  monetary_impact_gt_1m: 2
+  pii_scope: 1
+  automated_action: 1
+
+  # thresholds
+  tier_1_min: 6
+  tier_2_min: 3
