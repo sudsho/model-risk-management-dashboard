@@ -1,0 +1,34 @@
+# Thresholds that flip a metric from OK to WARN to CRITICAL.
+# Tuned for a credit-decisioning champion at Tier 1.
+
+performance:
+  auc:
+    warn_min: 0.72
+    critical_min: 0.68
+  ks:
+    warn_min: 0.30
+    critical_min: 0.25
+  brier:
+    warn_max: 0.20
+    critical_max: 0.24
+
+stability:
+  psi:
+    warn_min: 0.10
+    critical_min: 0.25
+
+drift:
+  feature_drift_share:
+    warn_min: 0.30   # more than 30% of features drifting
+    critical_min: 0.50
+  prediction_drift_wasserstein:
+    warn_min: 0.10
+    critical_min: 0.20
+  data_quality_missing_rate:
+    warn_min: 0.05
+    critical_min: 0.15
+
+fair_lending:
+  disparate_impact:
+    warn_max: 0.80   # standard 4/5 rule
+    critical_max: 0.75
