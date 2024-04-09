@@ -73,3 +73,52 @@ def performance_stability(
         "per_bucket_auc": per_bucket,
         "verdict": verdict,
     }
+
+
+def ks_stat(y_true: np.ndarray, y_score: np.ndarray) -> float:
+    from scipy.stats import ks_2samp
+    g = y_score[y_true == 0]
+    b = y_score[y_true == 1]
+    if len(g) == 0 or len(b) == 0:
+        return 0.0
+    return float(ks_2samp(g, b).statistic)
+
+
+def discrimination(
+    y_true: np.ndarray, y_score: np.ndarray, thresholds: dict
+) -> dict:
+    """KS separation + calibration (Brier) + basic AUC."""
+    auc = float(roc_auc_score(y_true, y_score))
+    ks = ks_stat(y_true, y_score)
+    brier = float(brier_score_loss(y_true, y_score))
+
+    # calibration by decile - fraction of actual defaults per predicted-prob bin
+    order = np.argsort(y_score)
+    y_sorted = y_true[order]
+    s_sorted = y_score[order]
+    bins = np.array_split(np.arange(len(y_sorted)), 10)
+    calib = []
+    for bi in bins:
+        if len(bi) == 0:
+            continue
+        calib.append(
+            {
+                "pred_mean": float(s_sorted[bi].mean()),
+                "actual_rate": float(y_sorted[bi].mean()),
+                "n": int(len(bi)),
+            }
+        )
+
+    verdict = _verdict(
+        ks,
+        thresholds["performance"]["ks"]["warn_min"],
+        thresholds["performance"]["ks"]["critical_min"],
+        "higher_better",
+    )
+    return {
+        "auc": auc,
+        "ks": ks,
+        "brier": brier,
+        "calibration_deciles": calib,
+        "verdict": verdict,
+    }
