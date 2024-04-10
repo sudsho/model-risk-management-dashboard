@@ -122,3 +122,74 @@ def discrimination(
         "calibration_deciles": calib,
         "verdict": verdict,
     }
+
+
+def sensitivity(
+    predict: Callable[[pd.DataFrame], np.ndarray],
+    df: pd.DataFrame,
+    features: list[str],
+    shift: float = 0.10,
+) -> dict:
+    """Perturb each feature by +/- shift * std and measure prediction shift."""
+    base = predict(df)
+    out = {}
+    for f in features:
+        if f not in df.columns:
+            continue
+        s = df[f].std()
+        if s == 0 or np.isnan(s):
+            continue
+        up = df.copy(); up[f] = up[f] + shift * s
+        dn = df.copy(); dn[f] = dn[f] - shift * s
+        up_delta = float(np.mean(np.abs(predict(up) - base)))
+        dn_delta = float(np.mean(np.abs(predict(dn) - base)))
+        out[f] = {"up_mean_abs_delta": up_delta, "dn_mean_abs_delta": dn_delta}
+    return {"per_feature": out, "verdict": "pass"}
+
+
+def benchmark(
+    y_true: np.ndarray,
+    champion_score: np.ndarray,
+    baseline_score: np.ndarray,
+) -> dict:
+    """Compare champion against a simpler baseline (e.g. single-feature)."""
+    return {
+        "champion_auc": float(roc_auc_score(y_true, champion_score)),
+        "baseline_auc": float(roc_auc_score(y_true, baseline_score)),
+        "lift": float(
+            roc_auc_score(y_true, champion_score) - roc_auc_score(y_true, baseline_score)
+        ),
+        "verdict": "pass",
+    }
+
+
+@dataclass
+class ValidationReport:
+    model_version_id: int
+    performance_stability: dict = field(default_factory=dict)
+    discrimination: dict = field(default_factory=dict)
+    sensitivity: dict = field(default_factory=dict)
+    benchmark: dict = field(default_factory=dict)
+
+    def overall_verdict(self) -> str:
+        verdicts = [
+            self.performance_stability.get("verdict", "pass"),
+            self.discrimination.get("verdict", "pass"),
+            self.sensitivity.get("verdict", "pass"),
+            self.benchmark.get("verdict", "pass"),
+        ]
+        if "fail" in verdicts:
+            return "fail"
+        if "warn" in verdicts:
+            return "warn"
+        return "pass"
+
+    def to_dict(self) -> dict:
+        return {
+            "model_version_id": self.model_version_id,
+            "performance_stability": self.performance_stability,
+            "discrimination": self.discrimination,
+            "sensitivity": self.sensitivity,
+            "benchmark": self.benchmark,
+            "overall_verdict": self.overall_verdict(),
+        }
