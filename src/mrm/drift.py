@@ -91,3 +91,38 @@ def _summarize(raw: dict[str, Any], thresholds: dict) -> DriftSummary:
     elif share >= warn:
         verdict = "warn"
     return DriftSummary(n, d, share, verdict)
+
+
+def prediction_drift(
+    ref_scores: pd.Series, cur_scores: pd.Series, thresholds: dict
+) -> dict:
+    """1-D Wasserstein distance between reference and current score dists."""
+    from scipy.stats import wasserstein_distance
+    w = float(wasserstein_distance(ref_scores.dropna(), cur_scores.dropna()))
+    warn = thresholds["drift"]["prediction_drift_wasserstein"]["warn_min"]
+    crit = thresholds["drift"]["prediction_drift_wasserstein"]["critical_min"]
+    verdict = "pass"
+    if w >= crit:
+        verdict = "fail"
+    elif w >= warn:
+        verdict = "warn"
+    return {"wasserstein": w, "verdict": verdict}
+
+
+def data_quality(current: pd.DataFrame, thresholds: dict) -> dict:
+    """Missing-rate + duplicate check."""
+    n = len(current) or 1
+    missing = float(current.isna().mean().mean())
+    dup_rate = float(current.duplicated().sum() / n)
+    warn = thresholds["drift"]["data_quality_missing_rate"]["warn_min"]
+    crit = thresholds["drift"]["data_quality_missing_rate"]["critical_min"]
+    verdict = "pass"
+    if missing >= crit:
+        verdict = "fail"
+    elif missing >= warn:
+        verdict = "warn"
+    return {
+        "missing_rate": missing,
+        "duplicate_rate": dup_rate,
+        "verdict": verdict,
+    }
