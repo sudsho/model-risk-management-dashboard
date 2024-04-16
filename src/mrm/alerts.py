@@ -71,3 +71,77 @@ def evaluate(drift_report: dict, model_id: int) -> list[AlertPayload]:
             )
         )
     return out
+
+
+# ---- channel stubs ----
+
+def _post_slack(text: str, webhook: str | None = None) -> bool:
+    webhook = webhook or os.getenv("SLACK_WEBHOOK_URL", "")
+    if not webhook:
+        log.info("slack disabled (no SLACK_WEBHOOK_URL)")
+        return False
+    try:
+        import httpx
+        r = httpx.post(webhook, json={"text": text}, timeout=5.0)
+        return r.status_code < 400
+    except Exception as e:
+        log.warning("slack post failed: %s", e)
+        return False
+
+
+def _post_pagerduty(payload: AlertPayload, routing_key: str | None = None) -> bool:
+    routing_key = routing_key or os.getenv("PAGERDUTY_ROUTING_KEY", "")
+    if not routing_key or payload.severity != "critical":
+        return False
+    try:
+        import httpx
+        r = httpx.post(
+            "https://events.pagerduty.com/v2/enqueue",
+            json={
+                "routing_key": routing_key,
+                "event_action": "trigger",
+                "payload": {
+                    "summary": payload.message,
+                    "source": f"model-{payload.model_id}",
+                    "severity": "error",
+                    "custom_details": payload.details,
+                },
+            },
+            timeout=5.0,
+        )
+        return r.status_code < 400
+    except Exception as e:
+        log.warning("pagerduty post failed: %s", e)
+        return False
+
+
+def _log_email(payload: AlertPayload) -> None:
+    to = os.getenv("ALERT_EMAIL_TO", "")
+    if not to:
+        return
+    # real SMTP dispatch is intentionally left out for this repo.
+    log.info("email (stub) to=%s subject=[MRM] %s", to, payload.message)
+
+
+def dispatch(engine, alerts: list[AlertPayload]) -> int:
+    """Persist alerts and send them to configured channels."""
+    n_sent = 0
+    with session_scope(engine) as s:
+        for a in alerts:
+            s.add(
+                Alert(
+                    model_id=a.model_id,
+                    severity=a.severity,
+                    category=a.category,
+                    message=a.message,
+                    payload=a.details,
+                )
+            )
+    for a in alerts:
+        text = f"[{a.severity.upper()}] model={a.model_id} {a.category}: {a.message}"
+        if _post_slack(text):
+            n_sent += 1
+        if _post_pagerduty(a):
+            n_sent += 1
+        _log_email(a)
+    return n_sent
