@@ -53,3 +53,42 @@ def append(
         s.add(row)
         s.flush()
         return row.id
+
+
+def verify_chain(engine) -> tuple[bool, int | None]:
+    """Walk the chain from oldest to newest. Return (ok, first_bad_id)."""
+    with session_scope(engine) as s:
+        rows = s.execute(
+            select(AuditEvent).order_by(AuditEvent.id.asc())
+        ).scalars().all()
+        prev: str | None = None
+        for r in rows:
+            expected_prev = prev
+            if r.prev_hash != expected_prev:
+                return False, r.id
+            expected_hash = _hash(prev, r.payload or {})
+            if r.row_hash != expected_hash:
+                return False, r.id
+            prev = r.row_hash
+    return True, None
+
+
+def read(engine, limit: int = 100) -> list[dict]:
+    with session_scope(engine) as s:
+        rows = s.execute(
+            select(AuditEvent).order_by(AuditEvent.id.desc()).limit(limit)
+        ).scalars().all()
+        return [
+            {
+                "id": r.id,
+                "actor": r.actor,
+                "action": r.action,
+                "subject_type": r.subject_type,
+                "subject_id": r.subject_id,
+                "payload": r.payload,
+                "prev_hash": r.prev_hash,
+                "row_hash": r.row_hash,
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
