@@ -98,3 +98,28 @@ def tier_assess(body: S.TierAssessmentIn):
         challenger_required=res.challenger_required,
         review_cadence_months=res.review_cadence_months,
     )
+
+
+# ---- validation ----
+
+@app.post("/validate", response_model=S.ValidationOut)
+def submit_validation(body: S.ValidationIn, eng=Depends(engine)):
+    with session_scope(eng) as s:
+        v = Validation(
+            version_id=body.model_version_id,
+            validator=body.validator,
+            report=body.report,
+            status="draft",
+        )
+        s.add(v)
+        s.flush()
+        vid = v.id
+    audit_trail.append(
+        eng, actor=body.validator, action="validation.create",
+        subject_type="validation", subject_id=vid, payload={"summary": "created"},
+    )
+    return S.ValidationOut(
+        id=vid, model_version_id=body.model_version_id,
+        validator=body.validator, status="draft",
+        overall_verdict=body.report.get("overall_verdict"),
+    )
