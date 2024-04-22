@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException
 
-from ..mrm import audit_trail, challenger, drift_runner, inventory, signoff, tiering
+from ..mrm import audit_trail, challenger, drift_runner, fair_lending, inventory, signoff, tiering
 from ..mrm.alerts import dispatch, evaluate
 from ..mrm.store import Validation, get_engine, init_db, session_scope
 from . import schemas as S
@@ -184,6 +184,30 @@ def run_drift(body: S.DriftIn, eng=Depends(engine)):
     alerts = evaluate(report, body.model_id)
     dispatch(eng, alerts)
     return {"report": report, "alerts_raised": len(alerts)}
+
+
+# ---- fair lending (hmda stub) ----
+
+@app.post("/fair-lending/disparate-impact")
+def disparate_impact(
+    records: list[dict[str, Any]],
+    protected_col: str,
+    approved_col: str,
+    reference_value: str,
+):
+    df = pd.DataFrame(records)
+    if df.empty:
+        raise HTTPException(400, "no records")
+    res = fair_lending.disparate_impact(
+        df, protected_col=protected_col, approved_col=approved_col,
+        reference_value=reference_value,
+    )
+    return {
+        "reference_group": res.reference_group,
+        "per_group_approval": res.per_group_approval,
+        "disparate_impact": res.disparate_impact,
+        "verdict": res.verdict,
+    }
 
 
 # ---- audit ----
