@@ -123,3 +123,74 @@ def submit_validation(body: S.ValidationIn, eng=Depends(engine)):
         validator=body.validator, status="draft",
         overall_verdict=body.report.get("overall_verdict"),
     )
+
+
+# ---- challenger ----
+
+@app.post("/challenger")
+def run_challenger(body: S.ChallengerIn):
+    y = np.asarray(body.y_true, dtype=int)
+    a = np.asarray(body.champion_score, dtype=float)
+    b = np.asarray(body.challenger_score, dtype=float)
+    if not (len(y) == len(a) == len(b)):
+        raise HTTPException(400, "y_true, champion_score, challenger_score length mismatch")
+    rep = challenger.compare(y, a, b, cutoff=body.cutoff)
+    return rep.to_dict()
+
+
+# ---- signoff ----
+
+@app.post("/signoff", response_model=S.ValidationOut)
+def do_signoff(body: S.SignoffIn, eng=Depends(engine)):
+    try:
+        new_status = signoff.advance(
+            eng,
+            validation_id=body.validation_id,
+            to_status=body.to_status,
+            role=body.role,
+            approver=body.approver,
+            decision=body.decision,
+            comment=body.comment,
+        )
+    except signoff.WorkflowError as e:
+        raise HTTPException(400, str(e))
+    audit_trail.append(
+        eng, actor=body.approver, action=f"signoff.{body.decision}",
+        subject_type="validation", subject_id=body.validation_id,
+        payload={"role": body.role, "to_status": body.to_status},
+    )
+    with session_scope(eng) as s:
+        v = s.get(Validation, body.validation_id)
+        return S.ValidationOut(
+            id=v.id, model_version_id=v.version_id,
+            validator=v.validator, status=new_status,
+            overall_verdict=(v.report or {}).get("overall_verdict"),
+        )
+
+
+# ---- drift ----
+
+@app.post("/drift")
+def run_drift(body: S.DriftIn, eng=Depends(engine)):
+    ref = pd.DataFrame(body.reference_records)
+    cur = pd.DataFrame(body.current_records)
+    ref_s = pd.Series(body.reference_scores) if body.reference_scores else None
+    cur_s = pd.Series(body.current_scores) if body.current_scores else None
+    report = drift_runner.run_once(
+        eng, model_id=body.model_id,
+        reference_df=ref, current_df=cur,
+        reference_scores=ref_s, current_scores=cur_s,
+    )
+    alerts = evaluate(report, body.model_id)
+    dispatch(eng, alerts)
+    return {"report": report, "alerts_raised": len(alerts)}
+
+
+# ---- audit ----
+
+@app.get("/audit")
+def read_audit(limit: int = 100, eng=Depends(engine)):
+    return {
+        "events": audit_trail.read(eng, limit=limit),
+        "chain_ok": audit_trail.verify_chain(eng)[0],
+    }
