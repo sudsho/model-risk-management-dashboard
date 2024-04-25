@@ -118,3 +118,61 @@ elif section == "Challenger vs champion":
             "expected_loss_challenger": rep.expected_loss_challenger,
             "verdict": rep.verdict,
         })
+
+
+elif section == "Drift trend":
+    st.header("Drift trend")
+    import plotly.express as px
+    from sqlalchemy import select
+    from src.mrm.store import DriftReport, session_scope
+
+    with session_scope(engine) as s:
+        drows = s.execute(select(DriftReport).order_by(DriftReport.created_at.asc())).scalars().all()
+        points = [
+            {
+                "created_at": d.created_at,
+                "share_drifted": (d.report or {}).get("feature_drift", {}).get("share_drifted", 0),
+                "wasserstein": (d.report or {}).get("prediction_drift", {}).get("wasserstein", 0),
+                "missing_rate": (d.report or {}).get("data_quality", {}).get("missing_rate", 0),
+                "model_id": d.model_id,
+            }
+            for d in drows
+        ]
+    if not points:
+        st.info("No drift reports yet. POST to /drift or run drift_runner.")
+    else:
+        fig = px.line(points, x="created_at", y=["share_drifted", "wasserstein", "missing_rate"],
+                      color_discrete_sequence=px.colors.qualitative.Safe,
+                      title="Drift metrics over time")
+        st.plotly_chart(fig, use_container_width=True)
+        st.dataframe(points, use_container_width=True)
+
+
+elif section == "Sign-off queue":
+    st.header("Sign-off queue")
+    from sqlalchemy import select
+    from src.mrm.store import Validation, session_scope
+
+    with session_scope(engine) as s:
+        pending = s.execute(
+            select(Validation).where(
+                Validation.status.in_((
+                    "submitted_for_validation",
+                    "under_validator_review",
+                    "validator_approved",
+                ))
+            )
+        ).scalars().all()
+        rows = [
+            {
+                "id": v.id, "version_id": v.version_id,
+                "validator": v.validator, "status": v.status,
+                "created_at": v.created_at.isoformat() if v.created_at else None,
+            }
+            for v in pending
+        ]
+    if not rows:
+        st.success("Nothing pending. All caught up.")
+    else:
+        st.warning(f"{len(rows)} validation(s) awaiting action")
+        st.dataframe(rows, use_container_width=True)
