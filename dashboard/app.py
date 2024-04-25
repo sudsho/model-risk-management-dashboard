@@ -80,3 +80,41 @@ elif section == "Validation reports":
             if v:
                 st.subheader(f"Validation {v.id}")
                 st.json(v.report or {})
+
+
+elif section == "Challenger vs champion":
+    st.header("Challenger vs champion")
+    import numpy as np
+    import plotly.graph_objects as go
+    from src.mrm.challenger import compare
+
+    st.write("Upload holdout results or use synthetic sample.")
+    if st.button("Run on synthetic sample"):
+        rng = np.random.default_rng(11)
+        y = rng.binomial(1, 0.08, size=2000)
+        base = rng.normal(0, 1, 2000)
+        champ = 1 / (1 + np.exp(-(0.9 * y + 0.4 * base)))
+        chal = 1 / (1 + np.exp(-(1.2 * y + 0.3 * base + rng.normal(0, 0.2, 2000))))
+        rep = compare(y, champ, chal)
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Champion AUC", f"{rep.champion_auc:.4f}")
+        m2.metric("Challenger AUC", f"{rep.challenger_auc:.4f}",
+                  delta=f"{rep.auc_lift:+.4f}")
+        m3.metric("p-value", f"{rep.p_value:.3f}")
+
+        fig = go.Figure()
+        fig.add_trace(go.Bar(name="Champion", x=["AUC", "KS"],
+                             y=[rep.champion_auc, rep.champion_ks]))
+        fig.add_trace(go.Bar(name="Challenger", x=["AUC", "KS"],
+                             y=[rep.challenger_auc, rep.challenger_ks]))
+        fig.update_layout(barmode="group", title="Discrimination")
+        st.plotly_chart(fig, use_container_width=True)
+
+        st.write("Business KPI")
+        st.write({
+            "approval_rate_champion": rep.approval_rate_champion,
+            "approval_rate_challenger": rep.approval_rate_challenger,
+            "expected_loss_champion": rep.expected_loss_champion,
+            "expected_loss_challenger": rep.expected_loss_challenger,
+            "verdict": rep.verdict,
+        })
