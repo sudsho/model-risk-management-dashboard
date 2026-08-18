@@ -100,15 +100,63 @@ row_hash` so the sequence can be walked and verified later.
 
 ## Quick start
 
+Runs on a laptop with no Docker, no Postgres, and no dataset download. The
+store defaults to SQLite (`sqlite:///mrm.db`), and if the Kaggle
+Give-Me-Some-Credit CSV is absent the loader falls back to a synthetic
+dataset with the same schema and a realistic ~6.7% default rate, so the
+whole lifecycle runs offline. Set `MRM_SYNTHETIC=0` to force the real file.
+
+```bash
+python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+
+python -m training.train_champion      # logistic-regression scorecard
+python -m training.train_challenger    # xgboost challenger
+pytest -q                              # 26 tests
+```
+
+Verified output (synthetic data, CPU, seed 7):
+
+```text
+champion    auc=0.6963  ks=0.3050  brier=0.0577
+challenger  auc=0.6551  brier=0.0596
+26 passed in 9.6s
+```
+
+The challenger *loses* here (AUC lift -0.041, bootstrap 95% CI
+[-0.067, -0.014], p=0.004), so the comparison verdict is `fail`: on this
+data-generating process a linear scorecard already captures the signal
+and the tree model does not clear the bar. That is the point of MRM: the
+tool decides on evidence, not on who built which model.
+
+Run the full champion-vs-challenger comparison directly:
+
+```python
+from src.mrm.data import load_gmsc, preprocess_gmsc, train_holdout_split, GMSC_TARGET
+from models.credit_scorecard.model import fit as fit_champion
+from models.xgb_challenger.model import fit as fit_challenger
+from src.mrm import challenger
+
+df = preprocess_gmsc(load_gmsc())
+train, holdout = train_holdout_split(df, seed=7)
+champ, chal = fit_champion(train), fit_challenger(train)
+y = holdout[GMSC_TARGET].astype(int).values
+report = challenger.compare(y, champ.predict_proba(holdout), chal.predict_proba(holdout))
+print(report.verdict, report.auc_lift, report.auc_diff_ci, report.p_value)
+```
+
+### Full stack (MLflow registry + Postgres + dashboard)
+
 ```bash
 cp .env.example .env
-make install
 docker compose up -d postgres mlflow minio
-make train-champion    # logs to MLflow
-make train-challenger  # logs to MLflow
-make api               # http://localhost:8080/docs
-make dashboard         # http://localhost:8501
+make api           # http://localhost:8080/docs
+make dashboard     # http://localhost:8501
 ```
+
+The API and dashboard read the same SQLite/Postgres store, so you can
+train locally, then bring up the services to inspect inventory,
+validation reports, the sign-off queue, and drift trends.
 
 ## Screenshots
 
